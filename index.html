@@ -92,19 +92,6 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
   .ptbl.sm th,.ptbl.sm td{padding:2pt 3pt}
   .ptbl th{background:#e8e8e8}
   .ptbl tr{break-inside:avoid}
-  .bul{break-after:page;page-break-after:always}
-  .bul:last-child{break-after:auto;page-break-after:auto}
-  .bul h1{text-align:center;font-size:18pt;letter-spacing:.04em;text-transform:uppercase;border-bottom:2px solid #000;padding-bottom:4pt;margin-bottom:8pt}
-  .bul .bmeta{display:grid;grid-template-columns:1fr 1fr;gap:3pt 14pt;margin:0 0 10pt;font-size:10.5pt}
-  .bul .bmeta div{border-bottom:1px dotted #777;padding:2pt 0}
-  .bul .bmeta b{font-weight:700}
-  .bul .ptbl{font-size:10.5pt}
-  .bul .ptbl td.c,.bul .ptbl th.c{text-align:center}
-  .bul .ptbl tr.tot td{font-weight:700;background:#f1f1f1}
-  .bul .appr{margin:10pt 0 6pt;font-size:10.5pt}
-  .bul .box{border:1px solid #444;min-height:30mm;padding:4pt 6pt;font-size:9.5pt;margin-top:4pt}
-  .bul .sigs{display:grid;grid-template-columns:1fr 1fr;gap:14pt;margin-top:10pt}
-  .bul .sigs .box{min-height:24mm}
 }
 @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .hero,.tiles>*,.ccard{animation:rise .45s ease both}
@@ -952,8 +939,7 @@ function progView(){
   const q=(ui.pq||"").trim().toLowerCase();
   const out=[
     h("div",{class:"rsum"},tile(String(dl.filter(d=>d!=null&&d>0.005).length),"En progression"),tile(String(dl.filter(d=>d!=null&&d<-0.005).length),"En baisse")),
-    h("div",{class:"actions",style:"margin:0"},h("button",{class:"btn primary",type:"button",onclick:()=>printBulletins(null)},"Bulletins de toute la classe (PDF)")),
-    bulSettings(),
+    ...bulClass(P),
     h("div",{class:"hint",style:"margin:0"},"Comparaison des deux dernières évaluations notées. "+S.sheets.map((s,k)=>"É"+(k+1)+" = "+shortName(s.name)).join(" · ")),
     h("div",{class:"rh"},"Moyenne de la classe")];
   S.sheets.forEach((s,k)=>out.push(h("div",{class:"row"},
@@ -981,11 +967,12 @@ function progDetail(P,r){
   const chart=h("div",{class:"pchart",role:"img","aria-label":"Courbe des moyennes de "+r.b.nom+" "+r.b.pre});
   chart.innerHTML=progChart(r.pts,P.R);
   const out=[
-    h("div",{class:"actions",style:"margin:0 0 6px"},h("button",{class:"btn small",type:"button",onclick:()=>{ui.pstu=null;render();window.scrollTo({top:0})}},"‹ Tous les élèves"),h("button",{class:"btn small primary",type:"button",onclick:()=>printBulletins([r.i])},"Bulletin (PDF)")),
+    h("div",{class:"actions",style:"margin:0 0 6px"},h("button",{class:"btn small",type:"button",onclick:()=>{ui.pstu=null;render();window.scrollTo({top:0})}},"‹ Tous les élèves")),
     nav,
     h("div",{class:"sc",style:"margin-top:8px"},h("div",{class:"who big"},h("b",{},(r.b.nom+" "+r.b.pre).trim()),h("span",{},(r.b.mat||"Sans matricule")+" · élève "+(r.i+1)+" sur "+P.rows.length))),
     chart,
     h("div",{class:"pleg"},"Trait plein : l'élève · pointillé : moyenne de la classe."),
+    ...bulSection(r),
     h("div",{class:"rh"},"Moyenne par évaluation")];
   const prevAvg=[];
   r.pts.forEach((p,k)=>{
@@ -1008,58 +995,235 @@ function progDetail(P,r){
   });
   return out;
 }
-/* ---------- Bulletin de notes : une page par élève, à imprimer ou enregistrer en PDF ---------- */
+/* ---------- Bulletin de notes : vrai fichier PDF, un bulletin par évaluation et par élève ---------- */
 const BKEY="edupilote-bulletin";
-function bulInfo(){try{return{ecole:"",annee:"",ens:"",...JSON.parse(localStorage.getItem(BKEY)||"{}")}}catch(e){return{ecole:"",annee:"",ens:""}}}
+function bulInfo(){try{return{ecole:"",annee:"",ens:"",dir:"",...JSON.parse(localStorage.getItem(BKEY)||"{}")}}catch(e){return{ecole:"",annee:"",ens:"",dir:""}}}
 function bulSave(k,v){const i=bulInfo();i[k]=v;try{localStorage.setItem(BKEY,JSON.stringify(i))}catch(e){}}
-function bulAppr(avg,d){
+const evalLabel=k=>{const t=shortName(S.sheets[k].name).replace(/^(?:Maternelle\s*\d|CI|CP|CE\s*[12]|CM\s*[12])\s+/i,"");return t.charAt(0).toUpperCase()+t.slice(1)};
+function bulAppr(avg,d,prevLabel){
   const r=avg/S.max;
   let t=r>=.85?"Excellent travail, félicitations.":r>=.7?"Très bon travail, à poursuivre.":r>=.55?"Bon travail : les résultats sont satisfaisants.":r>=.5?"Résultats passables : des efforts réguliers sont encouragés.":"Résultats insuffisants : un travail plus soutenu est nécessaire.";
-  if(d!=null&&d>0.005)t+=" Progrès depuis la dernière évaluation (+"+f2(d)+").";
-  else if(d!=null&&d<-0.005)t+=" Baisse par rapport à la dernière évaluation (−"+f2(-d)+").";
+  if(d!=null&&d>0.005)t+=" Progrès par rapport à la "+prevLabel+" (+"+f2(d)+").";
+  else if(d!=null&&d<-0.005)t+=" Baisse par rapport à la "+prevLabel+" (-"+f2(-d)+").";
   return t;
 }
-function bulletinNode(P,r,info){
-  const subs=S.sheets[0].subjects,avgs=r.pts.map(p=>p.avg),last=avgs.filter(x=>x!=null),d=lastDelta(avgs);
-  const evo=x=>x==null?"":x>0.005?"▲ +"+f2(x):x<-0.005?"▼ −"+f2(-x):"=";
-  const rows=subs.map(sub=>{
-    const vals=S.sheets.map((sh,k)=>{const st=r.pts[k].st,s2=sh.subjects.find(x=>x.label===sub.label);return st&&s2&&typeof st.vals[s2.obt]==="number"?st.vals[s2.obt]:null});
-    return h("tr",{},h("td",{},sub.label),vals.map(v=>h("td",{class:"c"},v==null?"–":f2(v))),h("td",{class:"c"},evo(lastDelta(vals))));
-  });
-  const foot=(lab,f,e)=>h("tr",{class:"tot"},h("td",{},lab),r.pts.map((p,k)=>h("td",{class:"c"},f(p,k))),h("td",{class:"c"},e||""));
-  const rk=p=>p.rank==null?"–":(p.rank===1?"1er":p.rank+"e")+" / "+p.tot;
-  const meta=(l,v)=>h("div",{},h("b",{},l+" : "),v||"");
-  return h("section",{class:"bul"},
-    h("h1",{},"Bulletin de notes"),
-    h("div",{class:"bmeta"},
-      meta("Établissement",info.ecole),meta("Année scolaire",info.annee),
-      meta("Classe",S.name),meta("Enseignant(e)",info.ens),
-      meta("Élève",(r.b.nom+" "+r.b.pre).trim()),meta("Matricule",r.b.mat)),
-    h("table",{class:"ptbl"},
-      h("thead",{},h("tr",{},h("th",{},"Matières (notes sur "+S.max+")"),S.sheets.map(sh=>h("th",{class:"c"},shortName(sh.name).replace(/^(?:Maternelle\s*\d|CI|CP|CE\s*[12]|CM\s*[12])\s+/i,""))),h("th",{class:"c"},"Évolution"))),
-      h("tbody",{},rows,
-        foot("Moyenne de l'élève",p=>p.avg==null?"–":f2(p.avg)+" / "+S.max,evo(d)),
-        foot("Rang",rk),
-        foot("Moyenne de la classe",(p,k)=>P.R[k].classAvg==null?"–":f2(P.R[k].classAvg)))),
-    h("p",{class:"appr"},h("b",{},"Appréciation : "),last.length?bulAppr(last[last.length-1],d):"Aucune note saisie pour le moment."),
-    h("div",{class:"box"},h("b",{},"Observations de l'enseignant(e) :")),
-    h("div",{class:"sigs"},h("div",{class:"box"},h("b",{},"Signature de l'enseignant(e)")),h("div",{class:"box"},h("b",{},"Signature des parents"))));
+/* --- petit générateur de PDF (polices Helvetica standard, accents français) --- */
+const PW=595.28,PH=841.89;
+const HW={r:{" ":278,"!":278,'"':355,"#":556,"$":556,"%":889,"&":667,"'":191,"(":333,")":333,"*":389,"+":584,",":278,"-":333,".":278,"/":278,":":278,";":278,"<":584,"=":584,">":584,"?":556,"@":1015,"[":278,"\\":278,"]":278,"^":469,"_":556,"`":333,"{":334,"|":260,"}":334,"~":584},
+ b:{" ":278,"!":333,'"':474,"#":556,"$":556,"%":889,"&":722,"'":238,"(":333,")":333,"*":389,"+":584,",":278,"-":333,".":278,"/":278,":":333,";":333,"<":584,"=":584,">":584,"?":611,"@":975,"[":333,"\\":278,"]":333,"^":584,"_":556,"`":333,"{":389,"|":280,"}":389,"~":584}};
+"0123456789".split("").forEach(d=>{HW.r[d]=556;HW.b[d]=556});
+const hwl=(m,k,str)=>str.split(" ").forEach((v,i)=>{m[k.charAt(i)]=+v});
+hwl(HW.r,"ABCDEFGHIJKLMNOPQRSTUVWXYZ","667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 667 778 722 667 611 722 667 944 667 667 611");
+hwl(HW.r,"abcdefghijklmnopqrstuvwxyz","556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 556 556 333 500 278 556 500 722 500 500 500");
+hwl(HW.b,"ABCDEFGHIJKLMNOPQRSTUVWXYZ","722 722 722 722 667 611 778 722 278 556 722 611 833 722 778 667 778 722 667 611 722 667 944 667 667 611");
+hwl(HW.b,"abcdefghijklmnopqrstuvwxyz","556 611 556 611 556 333 611 611 278 278 556 278 889 611 611 611 611 389 556 333 611 556 778 556 556 500");
+const CP1252={"€":128,"…":133,"‘":145,"’":146,"“":147,"”":148,"•":149,"–":150,"—":151,"œ":156,"Œ":140,"™":153};
+const SPECW={"«":556,"»":556,"’":222,"‘":222,"“":333,"”":333,"–":556,"—":1000,"…":1000,"œ":944,"Œ":1000,"°":400,"€":556,"×":584,"•":350};
+function tw(str,size,bold){
+  const m=bold?HW.b:HW.r;let w=0;
+  for(const ch of String(str)){
+    let v=m[ch];
+    if(v==null)v=SPECW[ch]!=null?SPECW[ch]*(bold&&ch==="’"?1.25:1):null;
+    if(v==null){const base=ch.normalize("NFD").charAt(0);v=m[base]!=null?m[base]:556}
+    w+=v;
+  }
+  return w*size/1000;
 }
-function printBulletins(ids){
-  const P=progCalc(),info=bulInfo(),rows=ids?P.rows.filter(r=>ids.includes(r.i)):P.rows;
-  if(!rows.length)return;
-  document.querySelectorAll("#printArea,#pgs").forEach(x=>x.remove());
-  const area=h("div",{id:"printArea"},rows.map(r=>bulletinNode(P,r,info)));
-  const pg=h("style",{id:"pgs"},"@page{size:portrait;margin:14mm}");
-  document.head.append(pg);document.body.append(area);document.body.classList.add("printing");
-  const done=()=>{document.body.classList.remove("printing");area.remove();pg.remove();window.removeEventListener("afterprint",done)};
-  window.addEventListener("afterprint",done);
-  try{window.print()}catch(e){done()}
+function pdfEnc(str){
+  let o="";
+  for(const ch of String(str)){
+    let c=ch.charCodeAt(0);
+    if(CP1252[ch]!=null)c=CP1252[ch];else if(c>255||(c>=127&&c<160))c=63;
+    if(c===40||c===41||c===92)o+="\\"+ch;
+    else if(c<32)o+=" ";
+    else if(c<127)o+=ch;
+    else o+="\\"+c.toString(8).padStart(3,"0");
+  }
+  return o;
+}
+function makePdf(){
+  const pages=[];let cur=null;
+  const n=x=>(Math.round(x*100)/100).toString();
+  const col=(c)=>c.map(n).join(" ");
+  const g={
+    page(){cur=[];pages.push(cur)},
+    text(x,y,str,o={}){
+      const size=o.size||10,bold=!!o.bold,w=tw(str,size,bold);
+      const px=o.align==="center"?x-w/2:o.align==="right"?x-w:x;
+      cur.push("BT "+col(o.color||[0,0,0])+" rg /"+(bold?"F2":"F1")+" "+n(size)+" Tf "+n(px)+" "+n(PH-y)+" Td ("+pdfEnc(str)+") Tj ET");
+    },
+    rect(x,y,w,h,o={}){
+      let op=o.fill&&o.stroke?"B":o.fill?"f":"S";
+      cur.push((o.fill?col(o.fill)+" rg ":"")+(o.stroke?col(o.stroke)+" RG "+n(o.lw||1)+" w ":"")+n(x)+" "+n(PH-y-h)+" "+n(w)+" "+n(h)+" re "+op);
+    },
+    line(x1,y1,x2,y2,o={}){
+      cur.push(col(o.color||[0,0,0])+" RG "+n(o.lw||.6)+" w "+(o.dash?"["+o.dash+"] 0 d ":"[] 0 d ")+n(x1)+" "+n(PH-y1)+" m "+n(x2)+" "+n(PH-y2)+" l S");
+    },
+    diamond(cx,cy,r,o={}){
+      cur.push((o.fill?col(o.fill)+" rg ":"")+(o.stroke?col(o.stroke)+" RG "+n(o.lw||.8)+" w ":"")+n(cx-r)+" "+n(PH-cy)+" m "+n(cx)+" "+n(PH-cy-r)+" l "+n(cx+r)+" "+n(PH-cy)+" l "+n(cx)+" "+n(PH-cy+r)+" l h "+(o.fill&&o.stroke?"B":o.fill?"f":"S"));
+    },
+    blob(){
+      const objs=[];
+      objs[1]="<< /Type /Catalog /Pages 2 0 R >>";
+      objs[2]="<< /Type /Pages /Kids ["+pages.map((_,i)=>(5+2*i)+" 0 R").join(" ")+"] /Count "+pages.length+" >>";
+      objs[3]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+      objs[4]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
+      pages.forEach((c,i)=>{
+        const body=c.join("\n");
+        objs[5+2*i]="<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+PW+" "+PH+"] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents "+(6+2*i)+" 0 R >>";
+        objs[6+2*i]="<< /Length "+body.length+" >>\nstream\n"+body+"\nendstream";
+      });
+      let out="%PDF-1.4\n";const off=[];
+      for(let i=1;i<objs.length;i++){off[i]=out.length;out+=i+" 0 obj\n"+objs[i]+"\nendobj\n"}
+      const xr=out.length;
+      out+="xref\n0 "+objs.length+"\n0000000000 65535 f \n"+off.slice(1).map(o=>String(o).padStart(10,"0")+" 00000 n \n").join("")+"trailer\n<< /Size "+objs.length+" /Root 1 0 R >>\nstartxref\n"+xr+"\n%%EOF";
+      const u=new Uint8Array(out.length);for(let i=0;i<out.length;i++)u[i]=out.charCodeAt(i)&255;
+      return new Blob([u],{type:"application/pdf"});
+    }
+  };
+  return g;
+}
+const fitText=(str,w,size,bold)=>{let t=String(str||"");if(tw(t,size,bold)<=w)return t;while(t.length>1&&tw(t+"…",size,bold)>w)t=t.slice(0,-1);return t+"…"};
+function wrapText(str,w,size,bold){
+  const out=[];let line="";
+  String(str).split(/\s+/).forEach(word=>{const t=line?line+" "+word:word;if(tw(t,size,bold)<=w||!line)line=t;else{out.push(line);line=word}});
+  if(line)out.push(line);return out;
+}
+function drawBulletin(g,P,r,k,info){
+  const sh=S.sheets[k],p=r.pts[k],R=P.R[k],mx=S.max,today=longDate(todayIso());
+  const GR=[.04,.4,.33],GL=[.92,.96,.94],GO=[.76,.58,.16],GY=[.55,.55,.55],WH=[1,1,1],RD=[.7,.15,.15],BL=[0,0,0];
+  const L=40,RT=PW-40,CW=RT-L,dots="....................................";
+  g.page();
+  /* cadre orné */
+  const fx=60,fy=34,fw=PW-120,fh=84;
+  g.rect(fx,fy,fw,fh,{fill:GL});
+  g.rect(fx,fy,fw,fh,{stroke:GR,lw:3});
+  g.rect(fx+6,fy+6,fw-12,fh-12,{stroke:GO,lw:1});
+  [[fx,fy],[fx+fw,fy],[fx,fy+fh],[fx+fw,fy+fh]].forEach(([x,y])=>{g.diamond(x,y,9,{fill:GO,stroke:GR,lw:1.2});g.diamond(x,y,3.5,{fill:GR})});
+  [fx+fw/2].forEach(x=>{g.diamond(x,fy,6,{fill:GR,stroke:GO,lw:1});g.diamond(x,fy+fh,6,{fill:GR,stroke:GO,lw:1})});
+  [fx,fx+fw].forEach(x=>g.diamond(x,fy+fh/2,6,{fill:GR,stroke:GO,lw:1}));
+  g.text(PW/2,fy+43,"BULLETIN DE NOTES",{size:25,bold:true,align:"center",color:GR});
+  g.line(PW/2-92,fy+53,PW/2+92,fy+53,{color:GO,lw:1.2});
+  g.diamond(PW/2,fy+53,3.5,{fill:GO});
+  g.text(PW/2,fy+70,"Évaluation : "+evalLabel(k),{size:11.5,align:"center",color:BL});
+  /* établissement et année */
+  g.text(PW/2,148,info.ecole?fitText(info.ecole,CW,15,true):"Établissement : "+dots,{size:15,bold:true,align:"center",color:info.ecole?BL:GY});
+  g.text(PW/2,166,"Année scolaire : "+(info.annee||"........ / ........"),{size:11.5,align:"center"});
+  /* élève */
+  const by=182,bh=52;
+  g.rect(L,by,CW,bh,{fill:[.98,.98,.98],stroke:GR,lw:1});
+  const half=CW/2;
+  const field=(x,y,lab,val,w)=>{g.text(x,y,lab+" :",{size:10.5});const lw=tw(lab+" :",10.5,false)+5;g.text(x+lw,y,fitText(val||dots,w-lw,11.5,true),{size:11.5,bold:true})};
+  field(L+10,by+20,"Nom",r.b.nom,half-14);field(L+half+4,by+20,"Prénoms",r.b.pre,half-14);
+  field(L+10,by+40,"Matricule",r.b.mat,half-14);field(L+half+4,by+40,"Classe",S.name,half-14);
+  /* tableau des notes */
+  const subs=sh.subjects,nS=subs.length,top=by+bh+16,hh=22;
+  const rh=Math.max(14,Math.min(24,(548-top-hh-3*22)/Math.max(nS,1))),fs=rh>=20?10.5:rh>=16?9.5:8.5;
+  const cw=[CW-80-90-140,80,90,140],cx=[L];cw.forEach((w,i)=>cx.push(cx[i]+w));
+  g.rect(L,top,CW,hh,{fill:GR});
+  ["Matières","Note / "+mx,"Moy. classe","Appréciation"].forEach((t,i)=>g.text(i===0?cx[i]+8:cx[i]+cw[i]/2,top+15,t,{size:10,bold:true,align:i?"center":"left",color:WH}));
+  const ap=v=>{if(v==null)return"";const q=v/mx;return q>=.85?"Excellent":q>=.7?"Très bien":q>=.55?"Bien":q>=.5?"Passable":"Insuffisant"};
+  let y=top+hh;
+  subs.forEach((sub,j)=>{
+    const st=p.st,v=st&&typeof st.vals[sub.obt]==="number"?st.vals[sub.obt]:null,ca=R.subj[j]?R.subj[j].avg:null;
+    if(j%2)g.rect(L,y,CW,rh,{fill:[.97,.97,.97]});
+    g.text(cx[0]+8,y+rh/2+fs*.35,fitText(sub.label,cw[0]-12,fs,false),{size:fs});
+    g.text(cx[1]+cw[1]/2,y+rh/2+fs*.35,v==null?"–":f2(v),{size:fs,bold:true,align:"center",color:v!=null&&v<mx/2?RD:BL});
+    g.text(cx[2]+cw[2]/2,y+rh/2+fs*.35,ca==null?"–":f2(ca),{size:fs,align:"center"});
+    g.text(cx[3]+cw[3]/2,y+rh/2+fs*.35,ap(v),{size:fs,align:"center"});
+    y+=rh;
+  });
+  [["Moyenne de l'élève",p.avg==null?"–":f2(p.avg)+" / "+mx],["Rang",p.rank==null?"–":(p.rank===1?"1er":p.rank+"e")+" / "+p.tot],["Moyenne de la classe",R.classAvg==null?"–":f2(R.classAvg)+" / "+mx]].forEach(([lab,val])=>{
+    g.rect(L,y,CW,22,{fill:GL});
+    g.text(cx[0]+8,y+15,lab,{size:10.5,bold:true});g.text(cx[1]+cw[1]/2,y+15,val,{size:10.5,bold:true,align:"center",color:GR});
+    y+=22;
+  });
+  /* grille */
+  g.rect(L,top,CW,y-top,{stroke:GR,lw:1});
+  for(let i=1;i<4;i++)g.line(cx[i],top,cx[i],top+hh+nS*rh,{color:GY,lw:.5});
+  for(let j=0;j<=nS;j++)g.line(L,top+hh+j*rh,RT,top+hh+j*rh,{color:GY,lw:.5});
+  [0,1,2].forEach(i=>g.line(L,top+hh+nS*rh+i*22,RT,top+hh+nS*rh+i*22,{color:GY,lw:.5}));
+  /* évolution et appréciation */
+  y+=18;
+  let d=null,prevLabel="";
+  if(k>0&&p.avg!=null){for(let q=k-1;q>=0;q--)if(r.pts[q].avg!=null){d=p.avg-r.pts[q].avg;prevLabel=evalLabel(q).toLowerCase();break}}
+  if(d!=null){
+    const t=(d>0.005?"+"+f2(d):d<-0.005?"-"+f2(-d):"0");
+    g.text(L,y,"Évolution par rapport à la "+prevLabel+" :",{size:10.5,bold:true});
+    g.text(L+tw("Évolution par rapport à la "+prevLabel+" :",10.5,true)+6,y,t+" point"+(Math.abs(d)>=2?"s":""),{size:10.5,bold:true,color:d<-0.005?RD:GR});
+    y+=17;
+  }
+  const lines=wrapText(p.avg==null?"Aucune note saisie pour cette évaluation.":bulAppr(p.avg,d,prevLabel),CW-90,10.5,false);
+  g.text(L,y,"Appréciation :",{size:10.5,bold:true});
+  lines.forEach((t,i)=>g.text(L+82,y+i*14,t,{size:10.5}));
+  y+=lines.length*14+8;
+  g.rect(L,y,CW,Math.max(44,Math.min(70,672-y)),{stroke:GY,lw:.7});
+  g.text(L+8,y+14,"Observations :",{size:10,bold:true});
+  /* pied : enseignant et directeur */
+  const fy2=690;
+  g.line(L,fy2-12,RT,fy2-12,{color:GO,lw:1.2});
+  g.text(RT,fy2+2,"Fait le "+today.charAt(0).toLowerCase()+today.slice(1),{size:10,align:"right"});
+  const col2=L+CW/2+10;
+  g.text(L+(CW/2-10)/2,fy2+26,"L'enseignant(e)",{size:11,bold:true,align:"center",color:GR});
+  g.text(col2+(CW/2-10)/2,fy2+26,"Le Directeur / La Directrice",{size:11,bold:true,align:"center",color:GR});
+  [[L,info.ens],[col2,info.dir]].forEach(([x,name])=>{
+    const w=CW/2-10;
+    g.line(x+20,fy2+104,x+w-20,fy2+104,{color:GY,lw:.6,dash:"2 2"});
+    g.text(x+w/2,fy2+118,fitText(name||dots,w,11,true),{size:11,bold:true,align:"center",color:name?BL:GY});
+  });
+}
+function makeBulletins(ids,ks){
+  const P=progCalc(),info=bulInfo(),g=makePdf();
+  P.rows.filter(r=>ids.includes(r.i)).forEach(r=>ks.forEach(k=>drawBulletin(g,P,r,k,info)));
+  return g.blob();
+}
+const bulName=(r,ks)=>("Bulletin "+(r?(r.b.nom+" "+r.b.pre).trim()+" ":"classe "+S.name+" ")+(ks.length===1?evalLabel(ks[0]):"toutes evaluations")).normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^\p{L}\p{N} ._-]/gu," ").replace(/\s+/g," ").trim()+".pdf";
+async function bulAct(btn,ids,ks,share){
+  const lab=btn.textContent;btn.disabled=true;
+  try{
+    const P=progCalc(),r=ids.length===1?P.rows.find(x=>x.i===ids[0]):null,blob=makeBulletins(ids,ks),name=bulName(r,ks);
+    if(share&&navigator.canShare){
+      const f=new File([blob],name,{type:"application/pdf"});
+      if(navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:name.replace(/\.pdf$/,"")})}catch(e){}btn.textContent=lab;btn.disabled=false;return}
+    }
+    saveBlob(blob,name);
+    btn.textContent=share?"Enregistré ✓":"Téléchargé ✓";setTimeout(()=>{btn.textContent=lab},2500);
+  }catch(e){btn.textContent="Erreur";setTimeout(()=>{btn.textContent=lab},2500)}
+  btn.disabled=false;
+}
+function bulButtons(ids,ks,who){
+  const a=h("button",{class:"btn small primary",type:"button",onclick:()=>bulAct(a,ids,ks,false)},"Télécharger PDF");
+  const b=h("button",{class:"btn small",type:"button",onclick:()=>bulAct(b,ids,ks,true)},"Envoyer");
+  return h("div",{class:"fact"},a,b);
+}
+function bulSection(r){
+  const out=[h("div",{class:"rh"},"Bulletins de notes · un par évaluation")];
+  S.sheets.forEach((sh,k)=>out.push(h("div",{class:"row frw"},
+    h("div",{class:"who"},h("b",{},"É"+(k+1)+" · "+evalLabel(k)),h("span",{},r.pts[k].avg==null?"Aucune note saisie":"Moyenne "+f2(r.pts[k].avg)+" / "+S.max)),
+    bulButtons([r.i],[k]))));
+  if(S.sheets.length>1)out.push(h("div",{class:"row frw"},
+    h("div",{class:"who"},h("b",{},"Toutes les évaluations"),h("span",{},"Un seul fichier PDF, une page par évaluation")),
+    bulButtons([r.i],S.sheets.map((_,k)=>k))));
+  out.push(bulSettings());
+  return out;
+}
+function bulClass(P){
+  if(ui.bev==null)ui.bev="all";
+  const sel=h("select",{"aria-label":"Évaluation",onchange:e=>{ui.bev=e.target.value}},
+    h("option",{value:"all",selected:ui.bev==="all"},"Toutes les évaluations"),
+    S.sheets.map((sh,k)=>h("option",{value:String(k),selected:ui.bev===String(k)},"É"+(k+1)+" · "+evalLabel(k))));
+  const btn=h("button",{class:"btn primary",type:"button",onclick:()=>bulAct(btn,P.rows.map(r=>r.i),ui.bev==="all"?S.sheets.map((_,k)=>k):[+ui.bev],false)},"Bulletins de la classe (PDF)");
+  return[h("div",{class:"rh"},"Bulletins de notes"),
+    h("div",{class:"tools"},sel),
+    h("div",{class:"actions",style:"margin:0"},btn),
+    h("div",{class:"hint",style:"margin:0"},"Un fichier PDF avec une page par élève. Pour envoyer le bulletin d'un seul élève, ouvrez sa fiche."),
+    bulSettings()];
 }
 function bulSettings(){
   const i=bulInfo(),fld=(k,lab,ph)=>[h("label",{for:"b_"+k},lab),h("input",{id:"b_"+k,type:"text",maxlength:"80",placeholder:ph,value:i[k],oninput:e=>bulSave(k,e.target.value.trim())})];
   return h("details",{class:"bset"},h("summary",{},"Informations imprimées sur le bulletin"),
-    fld("ecole","Établissement","Nom de l'école"),fld("annee","Année scolaire","Ex. 2026-2027"),fld("ens","Enseignant(e)","Votre nom"),
+    fld("ecole","Établissement","Nom de l'école"),fld("annee","Année scolaire","Ex. 2026-2027"),
+    fld("ens","Enseignant(e) : nom et prénoms","Nom et prénoms"),fld("dir","Directeur(trice) : nom et prénoms","Nom et prénoms"),
     h("div",{class:"hint",style:"margin:8px 0 0"},"Ces informations sont enregistrées sur cet appareil et reprises sur tous les bulletins."));
 }
 function noteInput(st,sub,i){
