@@ -1,6 +1,6 @@
 // Garde l'application en mémoire pour qu'elle s'ouvre sans Internet.
 // Si vous modifiez index.html, changez le numéro de VERSION pour forcer la mise à jour.
-const VERSION = "edupilote-v16";
+const VERSION = "edupilote-v17";
 const KEEP = ["edupilote-fiches"]; // fiches téléchargées par l'utilisateur : ne jamais les effacer
 // Seulement l'indispensable : si un fichier de cette liste manque, l'installation entière échoue.
 // Les captures d'écran du manifeste ne servent qu'à la fenêtre d'installation : elles ne sont pas mises en cache ici.
