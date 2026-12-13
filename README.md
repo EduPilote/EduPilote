@@ -1,3 +1,3 @@
 # EduPilote
-Pilotez votre classe depuis votre téléphone
-Plus simple et plus rapide
+Pilotez votre classe depuis votre téléphone.
+Plus simple et plus rapide.
