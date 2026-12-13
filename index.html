@@ -161,6 +161,8 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .note{width:5.2rem;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:8px;font:600 1.15rem var(--body);text-align:center;min-height:46px;font-variant-numeric:tabular-nums}
 .note.bad{border-color:var(--bad);background:var(--bad-soft)}
 .note:not(:placeholder-shown):not(.bad){border-color:var(--accent)}
+.nb{display:flex;align-items:center;gap:6px}
+.nb>span{font-size:.8rem;color:var(--muted);font-weight:600}
 .perf{grid-column:1 / -1;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .perf>span{font-size:.8rem;color:var(--muted)}
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
@@ -603,14 +605,16 @@ function printDoc(title,node,landscape){
 
 /* ---------- Moyennes et classement ---------- */
 const f2=x=>String(Math.round(x*100)/100).replace(".",",");
+/* Total = CM + CP (CP compté 0 s'il est vide ; pas de total tant que le CM est vide) */
+const totOf=(st,s)=>{const o=st.vals[s.obt],p=s.perf?st.vals[s.perf]:null;return typeof o==="number"?o+(typeof p==="number"?p:0):null};
 function calcResults(sh){
   const mean=v=>v.length?v.reduce((a,b)=>a+b,0)/v.length:null,num=x=>typeof x==="number"&&Number.isFinite(x);
-  const rows=sh.students.map((st,i)=>{const v=sh.subjects.map(s=>st.vals[s.obt]).filter(num);return{st,i,n:v.length,avg:mean(v)}});
+  const rows=sh.students.map((st,i)=>{const v=sh.subjects.map(s=>totOf(st,s)).filter(num);return{st,i,n:v.length,avg:mean(v)}});
   const ranked=rows.filter(r=>r.avg!=null).sort((a,b)=>b.avg-a.avg||COL.compare(a.st.nom,b.st.nom));
   let rk=0;ranked.forEach((r,k)=>{if(k===0||Math.abs(r.avg-ranked[k-1].avg)>1e-9)rk=k+1;r.rank=rk});
   return{ranked,none:rows.filter(r=>r.avg==null),classAvg:mean(ranked.map(r=>r.avg)),
     best:ranked[0]||null,worst:ranked[ranked.length-1]||null,low:ranked.filter(r=>r.avg<S.max/2).length,
-    subj:sh.subjects.map(s=>{const v=sh.students.map(st=>st.vals[s.obt]).filter(num);return{label:s.label,n:v.length,avg:mean(v)}})};
+    subj:sh.subjects.map(s=>{const v=sh.students.map(st=>totOf(st,s)).filter(num);return{label:s.label,n:v.length,avg:mean(v)}})};
 }
 function resultsView(sh){
   const R=calcResults(sh),half=S.max/2,tile=(v,l)=>h("div",{class:"rst"},h("b",{},v),h("span",{},l));
@@ -637,7 +641,7 @@ function resultsView(sh){
 }
 function printResults(sh){
   const R=calcResults(sh),all=[...R.ranked,...R.none];
-  const rows=all.map(r=>[r.avg==null?"–":r.rank,r.st.nom,r.st.pre,...sh.subjects.map(s=>{const v=r.st.vals[s.obt];return typeof v==="number"?f2(v):""}),r.avg==null?"":f2(r.avg)]);
+  const rows=all.map(r=>[r.avg==null?"–":r.rank,r.st.nom,r.st.pre,...sh.subjects.map(s=>{const v=totOf(r.st,s);return typeof v==="number"?f2(v):""}),r.avg==null?"":f2(r.avg)]);
   rows.push(["","Moyenne de la classe","",...R.subj.map(x=>x.avg==null?"":f2(x.avg)),R.classAvg==null?"":f2(R.classAvg)]);
   printDoc("Résultats · "+S.name+" · "+shortName(sh.name),tbl(["Rang","Nom","Prénom(s)",...sh.subjects.map(x=>x.label),"Moyenne / "+S.max],rows,"sm"),sh.subjects.length>4);
 }
@@ -1107,7 +1111,7 @@ function progDetail(P,r){
   S.sheets[0].subjects.forEach(sub=>{
     const vals=S.sheets.map((sh,k)=>{
       const st=r.pts[k].st,s=sh.subjects.find(x=>x.label===sub.label);
-      return st&&s&&typeof st.vals[s.obt]==="number"?st.vals[s.obt]:null;
+      return st&&s?totOf(st,s):null;
     });
     out.push(h("div",{class:"row"},
       h("div",{class:"who"},h("b",{},sub.label),h("span",{},vals.map((v,k)=>"É"+(k+1)+" "+(v==null?"–":f2(v))).join(" · "))),
@@ -1239,28 +1243,30 @@ function drawBulletin(g,P,r,k,info){
   /* tableau des notes */
   const subs=sh.subjects,nS=subs.length,top=by+bh+16,hh=22;
   const rh=Math.max(14,Math.min(24,(548-top-hh-3*22)/Math.max(nS,1))),fs=rh>=20?10.5:rh>=16?9.5:8.5;
-  const cw=[CW-80-90-140,80,90,140],cx=[L];cw.forEach((w,i)=>cx.push(cx[i]+w));
+  const cw=[CW-56-56-62-80-110,56,56,62,80,110],cx=[L];cw.forEach((w,i)=>cx.push(cx[i]+w));
   g.rect(L,top,CW,hh,{fill:GR});
-  ["Matières","Note / "+mx,"Moy. classe","Appréciation"].forEach((t,i)=>g.text(i===0?cx[i]+8:cx[i]+cw[i]/2,top+15,t,{size:10,bold:true,align:i?"center":"left",color:WH}));
+  ["Matières","CM","CP","Total","Moy. classe","Appréciation"].forEach((t,i)=>g.text(i===0?cx[i]+8:cx[i]+cw[i]/2,top+15,t,{size:10,bold:true,align:i?"center":"left",color:WH}));
   const ap=v=>{if(v==null)return"";const q=v/mx;return q>=.85?"Excellent":q>=.7?"Très bien":q>=.55?"Bien":q>=.5?"Passable":"Insuffisant"};
   let y=top+hh;
   subs.forEach((sub,j)=>{
-    const st=p.st,v=st&&typeof st.vals[sub.obt]==="number"?st.vals[sub.obt]:null,ca=R.subj[j]?R.subj[j].avg:null;
+    const st=p.st,num=x=>typeof x==="number",cm=st&&num(st.vals[sub.obt])?st.vals[sub.obt]:null,cp=st&&sub.perf&&num(st.vals[sub.perf])?st.vals[sub.perf]:null,v=st?totOf(st,sub):null,ca=R.subj[j]?R.subj[j].avg:null,ty=y+rh/2+fs*.35;
     if(j%2)g.rect(L,y,CW,rh,{fill:[.97,.97,.97]});
-    g.text(cx[0]+8,y+rh/2+fs*.35,fitText(sub.label,cw[0]-12,fs,false),{size:fs});
-    g.text(cx[1]+cw[1]/2,y+rh/2+fs*.35,v==null?"–":f2(v),{size:fs,bold:true,align:"center",color:v!=null&&v<mx/2?RD:BL});
-    g.text(cx[2]+cw[2]/2,y+rh/2+fs*.35,ca==null?"–":f2(ca),{size:fs,align:"center"});
-    g.text(cx[3]+cw[3]/2,y+rh/2+fs*.35,ap(v),{size:fs,align:"center"});
+    g.text(cx[0]+8,ty,fitText(sub.label,cw[0]-12,fs,false),{size:fs});
+    g.text(cx[1]+cw[1]/2,ty,cm==null?"–":f2(cm),{size:fs,align:"center"});
+    g.text(cx[2]+cw[2]/2,ty,cp==null?"–":f2(cp),{size:fs,align:"center"});
+    g.text(cx[3]+cw[3]/2,ty,v==null?"–":f2(v),{size:fs,bold:true,align:"center",color:v!=null&&v<mx/2?RD:BL});
+    g.text(cx[4]+cw[4]/2,ty,ca==null?"–":f2(ca),{size:fs,align:"center"});
+    g.text(cx[5]+cw[5]/2,ty,ap(v),{size:fs,align:"center"});
     y+=rh;
   });
   [["Moyenne de l'élève",p.avg==null?"–":f2(p.avg)+" / "+mx],["Rang",p.rank==null?"–":(p.rank===1?"1er":p.rank+"e")+" / "+p.tot],["Moyenne de la classe",R.classAvg==null?"–":f2(R.classAvg)+" / "+mx]].forEach(([lab,val])=>{
     g.rect(L,y,CW,22,{fill:GL});
-    g.text(cx[0]+8,y+15,lab,{size:10.5,bold:true});g.text(cx[1]+cw[1]/2,y+15,val,{size:10.5,bold:true,align:"center",color:GR});
+    g.text(cx[0]+8,y+15,lab,{size:10.5,bold:true});g.text(cx[1]+(cw[1]+cw[2]+cw[3])/2,y+15,val,{size:10.5,bold:true,align:"center",color:GR});
     y+=22;
   });
   /* grille */
   g.rect(L,top,CW,y-top,{stroke:GR,lw:1});
-  for(let i=1;i<4;i++)g.line(cx[i],top,cx[i],top+hh+nS*rh,{color:GY,lw:.5});
+  for(let i=1;i<6;i++)g.line(cx[i],top,cx[i],top+hh+nS*rh,{color:GY,lw:.5});
   for(let j=0;j<=nS;j++)g.line(L,top+hh+j*rh,RT,top+hh+j*rh,{color:GY,lw:.5});
   [0,1,2].forEach(i=>g.line(L,top+hh+nS*rh+i*22,RT,top+hh+nS*rh+i*22,{color:GY,lw:.5}));
   /* évolution et appréciation */
@@ -1348,18 +1354,19 @@ function bulSettings(){
 }
 function noteInput(st,sub,i){
   const cur=st.vals[sub.obt];
-  return h("input",{class:"note",type:"text",inputmode:"decimal",enterkeyhint:"next",autocomplete:"off",placeholder:"–","aria-label":"Note obtenue de "+st.nom+" "+st.pre+" en "+sub.label,
+  const inp=h("input",{class:"note",type:"text",inputmode:"decimal",enterkeyhint:"next",autocomplete:"off",placeholder:"–","aria-label":"CM (Critère Minimal) de "+st.nom+" "+st.pre+" en "+sub.label,
     value:cur==null?"":fmt(cur),"data-i":i,
     oninput:e=>setObt(st,sub,e.target),
     onkeydown:e=>{if(e.key!=="Enter")return;e.preventDefault();
       const all=[...document.querySelectorAll(".note")],n=all[all.indexOf(e.target)+1];
       if(n){n.focus();n.select()}
       else if(ui.mode==="student"&&ui.stu<S.sheets[ui.sheet].students.length-1)goStu(ui.stu+1,true)}});
+  return h("label",{class:"nb",title:"Critère Minimal (CM)"},h("span",{},"CM"),inp);
 }
 function perfControl(st,sub){
   if(!sub.perf)return null;
-  return h("div",{class:"perf"},h("span",{},"Perfectionnement"),
-    h("div",{class:"seg"},perfOptions(st,sub).map(v=>h("button",{type:"button","aria-pressed":st.vals[sub.perf]===v,"aria-label":"Perfectionnement "+v+" pour "+st.nom,
+  return h("div",{class:"perf",title:"Critère de Perfectionnement (CP)"},h("span",{},"CP"),
+    h("div",{class:"seg"},perfOptions(st,sub).map(v=>h("button",{type:"button","aria-pressed":st.vals[sub.perf]===v,"aria-label":"CP (Critère de Perfectionnement) "+v+" pour "+st.nom,
       onclick:e=>setPerf(st,sub,v,e.currentTarget.parentNode)},String(v)))));
 }
 function renderList(){
