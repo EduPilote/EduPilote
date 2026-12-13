@@ -1034,11 +1034,11 @@ function removeStudent(i){
 function addForm(){
   const nom=h("input",{id:"aNom",placeholder:"Nom","aria-label":"Nom"}),pre=h("input",{id:"aPre",placeholder:"Prénoms","aria-label":"Prénoms"}),
     mat=h("input",{id:"aMat",placeholder:"Matricule (facultatif)",inputmode:"numeric","aria-label":"Matricule"});
-  return h("details",{class:"add"},h("summary",{},"Ajouter un élève"),
+  return h("details",{class:"add",id:"addBox"},h("summary",{},"Ajouter un élève"),
     h("form",{class:"addf",onsubmit:e=>{e.preventDefault();
       if(!nom.value.trim())return nom.focus();
       addStudent(nom.value.trim(),pre.value.trim(),mat.value.trim().replace(/^'/,""));
-      ui.stu=S.sheets[0].students.length-1;render()}},
+      ui.stu=S.sheets[0].students.length-1;ui.reopenAdd=true;render()}},
       nom,pre,mat,h("button",{class:"btn primary small",type:"submit"},"Ajouter")));
 }
 
@@ -1055,6 +1055,7 @@ function render(){
     h("button",{type:"button","aria-pressed":ui.mode==="bilan",onclick:()=>{ui.mode="bilan";render()}},"Résultats"),
     h("button",{type:"button","aria-pressed":ui.mode==="prog",onclick:()=>{ui.mode="prog";ui.pstu=null;render()}},"Progression"));
   const parts=[tabs,mode];
+  if(S.kind==="new")parts.push(h("div",{class:"actions",style:"margin:6px 0 0"},h("button",{class:"btn small primary",type:"button",onclick:openAddForm},"+ Ajouter un élève")));
   if(ui.mode==="subject"){
     parts.push(h("div",{class:"scroller"},sh.subjects.map((s,i)=>{
       const f=filled(sh,s);
@@ -1076,6 +1077,12 @@ function render(){
     h("button",{class:"btn primary",type:"button",id:"exp",onclick:doExport},"Exporter le fichier Excel")));
   put(app,h("div",{class:"ctx"},parts),h("div",{class:"list",id:"list"}),S.kind==="new"?h("div",{class:"wrapadd"},addForm()):null,foot);
   renderList();updateStatus();
+  if(ui.reopenAdd){ui.reopenAdd=false;openAddForm()}
+}
+function openAddForm(){
+  const d=$("#addBox");if(!d)return;d.open=true;
+  d.scrollIntoView({block:"center",behavior:"smooth"});
+  const i=$("#aNom");if(i)setTimeout(()=>i.focus({preventScroll:true}),250);
 }
 function goStu(i,focus){ui.stu=i;render();if(focus)requestAnimationFrame(()=>{const n=document.querySelector(".note");if(n){n.focus();n.select()}});window.scrollTo({top:0})}
 
@@ -2601,6 +2608,8 @@ document.addEventListener("keydown",e=>{
   }
 });
 
+/* orientation : portrait uniquement (effectif dans l'application installée) */
+try{if(screen.orientation&&screen.orientation.lock)screen.orientation.lock("portrait").catch(()=>{})}catch(_){}
 $("#openBtn").addEventListener("click",goHome);
 $("#file").addEventListener("change",async e=>{
   const f=e.target.files[0];e.target.value="";if(!f)return;
