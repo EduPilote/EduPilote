@@ -200,7 +200,7 @@ button.row{text-align:left;width:100%;cursor:pointer;font:inherit;color:inherit}
 .btn:disabled{opacity:.5;cursor:default}
 .form{display:grid;gap:14px;padding-bottom:30px}
 .fld{display:grid;gap:5px}.fld label{font-weight:600;font-size:.9rem}.fld small{color:var(--muted);font-size:.8rem}
-.fld input,.fld textarea,.nav select,.addf input{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;padding:10px 12px;font:inherit;min-height:44px;width:100%;min-width:0}
+.fld input,.fld textarea,.fld select,.nav select,.addf input{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;padding:10px 12px;font:inherit;min-height:44px;width:100%;min-width:0}
 .fld textarea{resize:vertical}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .hint{color:var(--muted);font-size:.85rem;margin-top:-6px}
@@ -313,6 +313,7 @@ button.row{text-align:left;width:100%;cursor:pointer;font:inherit;color:inherit}
   </header>
   <input id="file" type="file" accept=".xlsx" hidden>
   <input id="fileId" type="file" accept=".xlsx,.pdf,application/pdf" hidden>
+  <input id="fileCls" type="file" accept=".xlsx,.pdf,application/pdf" hidden>
   <div id="app"></div>
 </div>
 <div id="scrim" hidden></div>
@@ -875,6 +876,13 @@ function renderCreate(err){
         field("fMax","Note maximale",h("input",{id:"fMax",type:"number",min:"1",max:"100",inputmode:"numeric",value:f.max,oninput:e=>bind("max",e)}))),
       field("fEvals","Évaluations (une par ligne)",h("textarea",{id:"fEvals",rows:"3",value:f.evals,oninput:e=>bind("evals",e)}),"Une feuille Excel sera créée pour chaque évaluation."),
       field("fSubj","Matières (une par ligne)",h("textarea",{id:"fSubj",rows:"9",value:f.subj,oninput:e=>bind("subj",e)}),"Les noms par défaut sont ceux du modèle du ministère. Modifiez-les seulement si votre fichier d'import en utilise d'autres."),
+      h("div",{class:"fld"},h("label",{},"Importer une liste d'élèves"),
+        h("div",{class:"actions",style:"margin:0"},h("button",{class:"btn",type:"button",onclick:()=>$("#fileCls").click()},"Importer un fichier Excel ou PDF")),
+        h("small",{},"Les noms, prénoms et matricules lus dans le fichier s'ajoutent à la liste ci-dessous, que vous pouvez corriger avant de créer la classe."),
+        ui.impNote?h("div",{class:ui.impNote.err?"err":"okn",role:ui.impNote.err?"alert":"status",style:"margin:4px 0 0"},ui.impNote.t):null,
+        ui.imp&&ui.imp.sheets.length>1?h("div",{class:"fld"},h("label",{for:"fSheet"},"Feuille à importer"),
+          h("select",{id:"fSheet",onchange:e=>{ui.imp.pick=+e.target.value;applyImp();renderCreate()}},
+            ui.imp.sheets.map((sh,i)=>h("option",{value:String(i),selected:i===ui.imp.pick},sh.name+" ("+sh.list.length+" élève"+(sh.list.length>1?"s":"")+")")))):null),
       field("fStu","Élèves (un par ligne)",h("textarea",{id:"fStu",rows:"8",value:f.stu,placeholder:"Matricule ; NOM ; Prénoms\nMatricule ; NOM ; Prénoms",oninput:e=>bind("stu",e)}),
         "Format : matricule ; nom ; prénoms. Vous pouvez aussi coller trois colonnes copiées depuis Excel. Le matricule est facultatif, vous pourrez ajouter des élèves plus tard."),
       h("div",{class:"hint",id:"stuN"},parseStudents(f.stu).length+" élève(s) reconnu(s)"),
@@ -883,6 +891,60 @@ function renderCreate(err){
         h("button",{class:"btn",type:"button",onclick:()=>{ui={view:"home"};renderHome()}},"Annuler")))
   );
 }
+/* --- import d'une liste d'élèves (Excel ou PDF) dans « Créer une classe » --- */
+function classFromPdfLines(ls){
+  const list=[];
+  for(const l of ls){
+    const m=String(l).match(/(?:^|\s)'?(\d{8,})(?=\s|$)/),mat=m?m[1]:"";
+    const o=parseNameLine(m?String(l).replace(m[0]," "):l);
+    if(o)list.push({mat,nom:o.nom.toUpperCase(),pre:o.pre});
+  }
+  return list;
+}
+async function readClassFile(f){
+  const bytes=new Uint8Array(await f.arrayBuffer());
+  if(/\.pdf$/i.test(f.name)||(bytes[0]===0x25&&bytes[1]===0x50)){
+    const ls=await pdfLines(bytes);
+    if(!ls.length)throw new Error("ce PDF ne contient pas de texte (photo ou scan) : utilisez un PDF créé sur ordinateur ou un fichier Excel");
+    const list=classFromPdfLines(ls);
+    if(!list.length)throw new Error("aucun nom d'élève reconnu dans ce PDF");
+    return[{name:"PDF",list}];
+  }
+  const out=[];
+  for(const sh of await readSheets(bytes)){
+    const r=rowsToStudents(sh.rows,true);
+    if(r.list.length)out.push({name:sh.name,list:r.list.map(s=>({mat:s.mat||s.npi||"",nom:s.nom,pre:s.pre}))});
+  }
+  if(!out.length)throw new Error("ce fichier ne contient aucun nom d'élève");
+  return out;
+}
+function applyImp(){
+  const f=ui.form,im=ui.imp,sh=im.sheets[im.pick],seen=new Set(lines(im.base)),add=[];
+  for(const s of sh.list){const l=[s.mat,s.nom,s.pre].filter(Boolean).join(";");if(!seen.has(l)){seen.add(l);add.push(l)}}
+  f.stu=[im.base,...add].filter(Boolean).join("\n");
+  const n=sh.list.length,wm=sh.list.filter(s=>s.mat).length;
+  ui.impNote={t:n+" élève"+(n>1?"s":"")+" lu"+(n>1?"s":"")+" dans « "+im.src+" »"+(im.sheets.length>1?" (feuille « "+sh.name+" »)":"")+
+    (wm===n?", tous avec leur matricule":wm?", dont "+wm+" avec matricule":", sans matricule (facultatif)")+". Vérifiez la liste ci-dessous."};
+}
+$("#fileCls").addEventListener("change",async e=>{
+  const f=e.target.files[0];e.target.value="";if(!f||!ui.form)return;
+  ui.impNote={t:"Lecture de « "+f.name+" »…"};renderCreate();
+  try{
+    const sheets=await readClassFile(f);
+    if(!ui.form)return;
+    const lv=normLevel(ui.form.level),k=sheets.findIndex(sh=>normLevel(sh.name)===lv);
+    ui.imp={src:f.name,sheets,pick:k>=0?k:0,base:lines(ui.form.stu).join("\n")};
+    const byLevel=LEVELS.find(l=>normLevel(l)===normLevel(sheets[ui.imp.pick].name));
+    if(byLevel&&k<0)ui.form.level=byLevel;
+    applyImp();
+  }catch(err){
+    if(!ui.form)return;
+    const msg=String(err&&err.message||"");
+    ui.imp=null;ui.impNote={err:1,t:"Import impossible : "+(/^(ce |aucun|lecture PDF)/.test(msg)?msg:"ce fichier n'a pas pu être lu (fichier Excel .xlsx ou PDF attendu)")+"."};
+  }
+  renderCreate();
+  const n=$("#stuN");if(n&&n.scrollIntoView)n.scrollIntoView({block:"center"});
+});
 function createClass(){
   const f=ui.form,evals=lines(f.evals),subj=lines(f.subj),stu=parseStudents(f.stu),max=Number(f.max);
   if(!f.name.trim())return renderCreate("Donnez un nom à la classe.");
@@ -1591,7 +1653,7 @@ function splitName(full){
   return[tk.slice(0,k).join(" "),tk.slice(k).join(" ")];
 }
 /* lignes d'un tableau Excel quelconque : reconnaît les en-têtes (Nom, Prénom, Sexe, Âge…) sinon lit « nom, prénom, sexe » dans l'ordre */
-function rowsToStudents(rows){
+function rowsToStudents(rows,withMat){
   const nz=t=>String(t??"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().trim();
   const keys=[...rows.keys()].sort((a,b)=>a-b);
   let map=null,start=0;
@@ -1607,6 +1669,7 @@ function rowsToStudents(rows){
       else if(/^(sexe|genre)/.test(t))m.sexe??=c;
       else if(/tel|contact/.test(t))m.tel??=c;
       else if(/nationalit/.test(t))m.nat??=c;
+      else if(/matricule/.test(t))m.mat??=c;
       else if(/npi/.test(t))m.npi??=c;
       else if(/^age/.test(t))m.age??=c;
       else if(/scolarit|statut|redoubl/.test(t))m.statut??=c;
@@ -1614,7 +1677,7 @@ function rowsToStudents(rows){
     if(m.nom||m.full){map=m;start=r;break}
   }
   const list=[];let bad=0;
-  const push=o=>{const[st,b]=mkFromObj(o);if(!st.nom&&!st.pre)return;st._ok=true;list.push(st);if(b)bad++};
+  const push=o=>{const[st,b]=mkFromObj(o);if(!st.nom&&!st.pre)return;st._ok=true;if(withMat)st.mat=digits(o.mat);list.push(st);if(b)bad++};
   for(const r of keys){
     const cells=rows.get(r).cells;
     if(map){
@@ -1622,15 +1685,17 @@ function rowsToStudents(rows){
       const g=k=>map[k]?cells.get(map[k]):"";
       let nom=g("nom"),pre=g("pre");
       if(map.full){[nom,pre]=splitName(cells.get(map.full))}
-      push({nom,pre,sexe:g("sexe"),naiss:g("naiss"),lieu:g("lieu"),tel:g("tel"),nat:g("nat"),npi:g("npi"),age:g("age"),statut:g("statut")});
+      push({nom,pre,sexe:g("sexe"),naiss:g("naiss"),lieu:g("lieu"),tel:g("tel"),nat:g("nat"),npi:g("npi"),age:g("age"),statut:g("statut"),mat:g("mat")});
     }else{
       let v=[...cells.entries()].sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
       if(v.length>1&&/^\d{1,3}$/.test(String(v[0]).trim()))v=v.slice(1);
+      let mat="";
+      if(v.length>1&&/^'?\d{8,}$/.test(String(v[0]).trim())){mat=String(v[0]).trim();v=v.slice(1)}
       if(!v.length)continue;
       let nom,pre,rest;
       if(v.length===1){[nom,pre]=splitName(v[0]);rest=[]}else{nom=v[0];pre=v[1];rest=v.slice(2)}
       const sx=rest.find(isSexTok),ag=rest.find(x=>/^\d{1,2}$/.test(String(x).trim())&&+x>=2&&+x<=25),stt=rest.find(x=>normStatut(x)&&String(x).length>1);
-      push({nom,pre,sexe:sx,age:ag,statut:stt});
+      push({nom,pre,sexe:sx,age:ag,statut:stt,mat});
     }
   }
   return{list,bad};
