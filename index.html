@@ -7,8 +7,9 @@
 <meta name="description" content="EduPilote : votre assistant de classe. Notes, enrôlement des élèves, registre d'appel, journal de classe et export Excel au format EducMaster.">
 <meta name="theme-color" content="#0B6E5F">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>html{color-scheme:light}body{margin:0}</style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600&display=swap">
 <style>
@@ -188,7 +189,8 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .tools select{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:10px 12px;font:inherit;min-height:44px;width:100%;min-width:0;box-sizing:border-box}
 .tools select{background:var(--surface);flex:1 1 140px;width:auto}
 button.row{text-align:left;width:100%;cursor:pointer;font:inherit;color:inherit}
-.hero.small{padding:8px 0 0}.hero.small h1{font-size:1.6rem}
+.hero.small{padding:16px 18px;margin:10px 0 4px}.hero.small h1{font-size:1.6rem;line-height:1.1}
+.hero.small::before{width:110px;height:110px;right:-36px;top:-48px}.hero.small::after{width:56px;height:56px;right:44px;bottom:-30px}
 .cards{display:grid;gap:10px;margin:14px 0}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap}
 .ct{min-width:0;flex:1 1 180px}.ct b{display:block;overflow-wrap:anywhere}.ct span{display:block;color:var(--muted);font-size:.82rem}
@@ -255,14 +257,14 @@ button.row{text-align:left;width:100%;cursor:pointer;font:inherit;color:inherit}
 .jdone{display:flex;align-items:center;gap:6px;min-height:44px;cursor:pointer;font-size:.85rem;padding:0 4px}
 .jdone input{width:22px;height:22px;margin:0;accent-color:var(--accent)}
 .jdone input:disabled{opacity:.35}
-.jit{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px;margin:6px 0;display:grid;gap:8px}
+.jit{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px;margin:6px 0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .jtop{display:flex;gap:8px;align-items:center}
 .jsel{flex:1;min-width:0;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:8px 10px;font:inherit;min-height:44px}
-.jf{display:grid;gap:3px;min-width:0}
+.jf{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;min-width:0}
 .jf>span{font-size:.75rem;color:var(--muted);font-weight:600}
 .jf[hidden]{display:none}
 .steps strong{display:block;margin-bottom:2px}
-.jf2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.jf2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
 .jadd{width:100%;margin-top:4px}
 .msec textarea{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:10px 12px;font:inherit;width:100%;min-width:0;resize:vertical}
 .jpause{background:var(--bg);border-radius:8px;padding:6px 10px;margin:6px 0;color:var(--muted);font-size:.8rem;font-variant-numeric:tabular-nums}
@@ -552,7 +554,9 @@ async function openRecord(rec){
 
 /* ---------- Interface ---------- */
 const $=s=>document.querySelector(s);
-const put=(el,...n)=>el.replaceChildren(...n.flat().filter(x=>x!=null));
+const put=(el,...n)=>{el.replaceChildren(...n.flat().filter(x=>x!=null));revealSel()};
+/* centre la puce sélectionnée dans les listes défilantes (classe, évaluation, matière) */
+function revealSel(){requestAnimationFrame(()=>document.querySelectorAll(".scroller").forEach(s=>{const b=s.querySelector('[aria-pressed="true"]');if(!b||s.scrollWidth<=s.clientWidth)return;s.scrollLeft+=b.getBoundingClientRect().left-s.getBoundingClientRect().left-(s.clientWidth-b.offsetWidth)/2}))}
 function h(tag,props,...kids){
   const e=document.createElement(tag);
   for(const[k,v]of Object.entries(props||{})){
@@ -2485,6 +2489,8 @@ $("#file").addEventListener("change",async e=>{
 });
 DB=loadDB();
 renderHome();
+/* raccourcis de l'icône (manifeste) : index.html#journal, #appel, #eleves, #fiches */
+try{const go={journal:openJournal,appel:openAppel,eleves:openEleves,fiches:openFiches}[location.hash.slice(1)];if(go){history.replaceState(null,"",location.pathname+location.search);go()}}catch(e){}
 try{const bk=sessionStorage.getItem("edupilote-bk");if(bk){sessionStorage.removeItem("edupilote-bk");$("#app").prepend(h("div",{class:"okn",role:"status"},"Sauvegarde restaurée : « "+bk+" »."))}}catch(e){}
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 </script>
