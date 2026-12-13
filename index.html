@@ -430,9 +430,9 @@ async function loadWorkbook(bytes,name){
     for(const r of [...rows.keys()].filter(r=>r>=3).sort((a,b)=>a-b)){
       const cells=rows.get(r).cells;
       if(!cells.has(1)&&!cells.has(2)&&!cells.has(3))continue;
-      const vals={},orig={};
-      for(const s of subjects)for(const k of["obt","perf"])if(s[k]){const v=toNum(cells.get(s[k]));vals[s[k]]=v;orig[s[k]]=v}
-      students.push({r,mat:cleanMat(cells.get(1)),nom:String(cells.get(2)??""),pre:String(cells.get(3)??""),vals,orig});
+      const vals={},orig={},abs={};
+      for(const s of subjects)for(const k of["obt","perf"])if(s[k]){const raw=cells.get(s[k]),v=toNum(raw);vals[s[k]]=v;orig[s[k]]=v;if(v==null&&String(raw??"").trim()==="/")abs[s[k]]=true}
+      students.push({r,mat:cleanMat(cells.get(1)),nom:String(cells.get(2)??""),pre:String(cells.get(3)??""),vals,orig,abs});
     }
     if(subjects.length&&students.length)sheets.push({name:sh.getAttribute("name"),path,subjects,students});
   }
@@ -483,7 +483,7 @@ async function buildNewXlsx(){
     let r1=strc("A1","Matricule",1)+strc("B1","Nom",1)+strc("C1","Prénoms",1),r2="";
     const merges=["A1:A2","B1:B2","C1:C2"];
     sh.subjects.forEach(s=>{
-      r1+=strc(colName(s.obt)+"1",s.label,1)+strc(colName(s.perf)+"1",s.label,1);
+      r1+=strc(colName(s.obt)+"1",s.label,1)+'<c r="'+colName(s.perf)+'1" s="1"/>';
       r2+=strc(colName(s.obt)+"2","Note obtenue",1)+strc(colName(s.perf)+"2","Note perfectionnement",1);
       merges.push(colName(s.obt)+"1:"+colName(s.perf)+"1");
     });
@@ -491,7 +491,7 @@ async function buildNewXlsx(){
     for(const st of sh.students){
       let x=st.mat?strc("A"+st.r,"'"+st.mat):"";
       x+=strc("B"+st.r,st.nom)+strc("C"+st.r,st.pre);
-      for(const s of sh.subjects)for(const k of["obt","perf"]){const v=st.vals[s[k]];if(v!=null)x+='<c r="'+colName(s[k])+st.r+'"><v>'+v+'</v></c>'}
+      for(const s of sh.subjects)for(const k of["obt","perf"]){const v=st.vals[s[k]];if(v!=null)x+='<c r="'+colName(s[k])+st.r+'"><v>'+v+'</v></c>';else if(st.abs&&st.abs[s[k]])x+=strc(colName(s[k])+st.r,"/")}
       rows+='<row r="'+st.r+'">'+x+'</row>';
     }
     let cols='<cols><col min="1" max="1" width="16" customWidth="1"/><col min="2" max="3" width="18" customWidth="1"/><col min="4" max="'+nc+'" width="16" customWidth="1"/></cols>';
@@ -526,11 +526,11 @@ function persist(){try{localStorage.setItem(KEY2,JSON.stringify(DB))}catch(e){}}
 function edits(){const e={};S.sheets.forEach((sh,i)=>sh.students.forEach(st=>{for(const c of Object.keys(st.vals))if(st.vals[c]!==st.orig[c])(e[i]??={})[st.r+":"+c]=st.vals[c]}));return e}
 function applyEdits(e){S.sheets.forEach((sh,i)=>{const m=e[i];if(!m)return;sh.students.forEach(st=>{for(const c of Object.keys(st.vals)){const k=st.r+":"+c;if(k in m)st.vals[c]=m[k]}})})}
 function totalCells(){let n=0;for(const sh of S.sheets)for(const st of sh.students)for(const s of sh.subjects)for(const k of["obt","perf"])if(s[k])n++;return n}
-function emptyCount(){let n=0;for(const sh of S.sheets)for(const st of sh.students)for(const s of sh.subjects)for(const k of["obt","perf"])if(s[k]&&st.vals[s[k]]==null)n++;return n}
+function emptyCount(){let n=0;for(const sh of S.sheets)for(const st of sh.students)for(const s of sh.subjects)for(const k of["obt","perf"])if(s[k]&&!has(st,s[k]))n++;return n}
 function serialize(){
   const base={id:S.id,kind:S.kind,name:S.name,n:S.sheets[0].students.length,todo:emptyCount(),tot:totalCells(),at:Date.now()};
   if(S.kind==="file")return{...base,fname:S.fname,b64:S.b64,edits:edits()};
-  return{...base,level:S.level,max:S.max,sheets:S.sheets.map(sh=>({name:sh.name,subjects:sh.subjects,students:sh.students.map(({r,mat,nom,pre,vals})=>({r,mat,nom,pre,vals}))}))};
+  return{...base,level:S.level,max:S.max,sheets:S.sheets.map(sh=>({name:sh.name,subjects:sh.subjects,students:sh.students.map(({r,mat,nom,pre,vals,abs})=>({r,mat,nom,pre,vals,abs}))}))};
 }
 let saveT=0;
 function scheduleSave(){
@@ -572,8 +572,9 @@ function h(tag,props,...kids){
 }
 const shortName=n=>n.replace(/^Notes\s*-\s*/i,"").trim();
 const fmt=n=>String(n).replace(".",",");
-const filled=(sh,s)=>sh.students.filter(st=>st.vals[s.obt]!=null).length;
-const stuDone=(sh,st)=>sh.subjects.every(s=>st.vals[s.obt]!=null&&(!s.perf||st.vals[s.perf]!=null));
+const has=(st,c)=>st.vals[c]!=null||!!(st.abs&&st.abs[c]); /* note saisie, ou « / » (élève absent) */
+const filled=(sh,s)=>sh.students.filter(st=>has(st,s.obt)).length;
+const stuDone=(sh,st)=>sh.subjects.every(s=>has(st,s.obt)&&(!s.perf||has(st,s.perf)));
 let ui={view:"home"},S=null;
 function twoStep(label,action,cls){
   let t=0;const b=h("button",{class:cls||"btn small",type:"button",onclick:()=>{
@@ -843,8 +844,8 @@ async function openClass(rec){
 }
 
 /* --- création d'une classe --- */
-const DEF_EVALS="1ère évaluation\n2e évaluation\n3e évaluation";
-const DEF_SUBJ="Dictée\nMath\nExpression écrite\nCompréhension de l'écrit\nEST\nES\nEA (Oral)\nEA (Dessin/Couture)\nEPS";
+const DEF_EVALS="1ère évaluation\n2ère évaluation\n3ère évaluation";
+const DEF_SUBJ="Dictée\nMath\nExpresion écrite\nCompréhension de l'écrit\nEST\nES\nEA (Oral)\nEA (Déssin/Couture)\nEPS";
 const lines=t=>t.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
 function parseStudents(text){
   const out=[];
@@ -882,8 +883,9 @@ function renderCreate(err){
       field("fSubj","Matières (une par ligne)",h("textarea",{id:"fSubj",rows:"9",value:f.subj,oninput:e=>bind("subj",e)}),"Les noms par défaut sont ceux du modèle du ministère. Modifiez-les seulement si votre fichier d'import en utilise d'autres."),
       h("div",{class:"fld"},h("label",{},"Importer une liste d'élèves"),
         h("div",{class:"actions",style:"margin:0"},h("button",{class:"btn",type:"button",onclick:()=>$("#fileCls").click()},"Importer un fichier Excel ou PDF")),
-        h("small",{},"Les noms, prénoms et matricules lus dans le fichier s'ajoutent à la liste ci-dessous, que vous pouvez corriger avant de créer la classe."),
+        h("small",{},"Les noms, prénoms et matricules lus dans le fichier s'ajoutent à la liste ci-dessous, que vous pouvez corriger avant de créer la classe. Si le fichier suit le modèle d'importation de notes, ses notes peuvent être reprises aussi."),
         ui.impNote?h("div",{class:ui.impNote.err?"err":"okn",role:ui.impNote.err?"alert":"status",style:"margin:4px 0 0"},ui.impNote.t):null,
+        ui.imp&&ui.imp.notes?h("label",{style:"display:flex;gap:8px;align-items:center;margin:8px 0 0"},h("input",{type:"checkbox",checked:ui.imp.withNotes,onchange:e=>{ui.imp.withNotes=e.target.checked;applyImp();renderCreate()}}),"Importer aussi les notes du fichier"):null,
         ui.imp&&ui.imp.sheets.length>1?h("div",{class:"fld"},h("label",{for:"fSheet"},"Feuille à importer"),
           h("select",{id:"fSheet",onchange:e=>{ui.imp.pick=+e.target.value;applyImp();renderCreate()}},
             ui.imp.sheets.map((sh,i)=>h("option",{value:String(i),selected:i===ui.imp.pick},sh.name+" ("+sh.list.length+" élève"+(sh.list.length>1?"s":"")+")")))):null),
@@ -920,7 +922,49 @@ async function readClassFile(f){
     if(r.list.length)out.push({name:sh.name,list:r.list.map(s=>({mat:s.mat||s.npi||"",nom:s.nom,pre:s.pre}))});
   }
   if(!out.length)throw new Error("ce fichier ne contient aucun nom d'élève");
+  /* fichier au format du modèle d'importation de notes : on reprend aussi les notes */
+  try{
+    const wb=await loadWorkbook(bytes,f.name);
+    const withData=wb.sheets.filter(s=>s.students.some(st=>Object.values(st.vals).some(v=>v!=null)||Object.keys(st.abs||{}).length));
+    if(withData.length)out.notes=withData;
+  }catch(e){}
   return out;
+}
+/* notes importées : appariement des élèves (matricule, sinon nom + prénoms) et des matières (même libellé) */
+const noteKey=s=>s.mat?"m"+String(s.mat).trim():"n"+normLevel(s.nom)+"|"+normLevel(s.pre);
+function keyed(list){const seen=new Map();return list.map(s=>{const k=noteKey(s),n=(seen.get(k)||0)+1;seen.set(k,n);return[n>1?k+"#"+n:k,s]})}
+function notesUnion(notes){
+  const seen=new Set(),list=[];
+  for(const sh of notes)for(const[k,s]of keyed(sh.students)){if(seen.has(k))continue;seen.add(k);list.push({mat:s.mat||"",nom:s.nom,pre:s.pre})}
+  return list;
+}
+function adoptNotes(notes){
+  const f=ui.form,evs=[],subs=[];let lvl="";
+  for(const sh of notes){
+    const t=sh.name.replace(/^Notes\s*-\s*/i,"").trim(),m=t.match(/^(Maternelle\s*\d|CI|CP|CE\s*[12]|CM\s*[12])\s+(.+)$/i);
+    if(m){lvl=lvl||m[1];evs.push(m[2].trim())}else evs.push(t||"Évaluation "+(evs.length+1));
+    for(const s of sh.subjects)if(!subs.includes(s.label))subs.push(s.label);
+  }
+  const lv=LEVELS.find(l=>normLevel(l)===normLevel(lvl));
+  if(lv)f.level=lv;
+  f.evals=evs.join("\n");f.subj=subs.join("\n");
+}
+function fillNotes(sh,ns){
+  if(!ns)return;
+  const subj=new Map(ns.subjects.map(s=>[normLevel(s.label),s])),mine=new Map(keyed(ns.students));
+  const idx=sh.subjects.map(s=>subj.get(normLevel(s.label))||null);
+  keyed(sh.students).forEach(([k,st])=>{
+    const src=mine.get(k);if(!src)return;
+    sh.subjects.forEach((s,j)=>{
+      const u=idx[j];if(!u)return;
+      for(const kind of["obt","perf"]){
+        if(!u[kind]||!s[kind])continue;
+        const v=src.vals[u[kind]];
+        if(v!=null)st.vals[s[kind]]=v;
+        else if(src.abs&&src.abs[u[kind]])(st.abs??={})[s[kind]]=true;
+      }
+    });
+  });
 }
 function applyImp(){
   const f=ui.form,im=ui.imp,sh=im.sheets[im.pick],seen=new Set(lines(im.base)),add=[];
@@ -929,6 +973,10 @@ function applyImp(){
   const n=sh.list.length,wm=sh.list.filter(s=>s.mat).length;
   ui.impNote={t:n+" élève"+(n>1?"s":"")+" lu"+(n>1?"s":"")+" dans « "+im.src+" »"+(im.sheets.length>1?" (feuille « "+sh.name+" »)":"")+
     (wm===n?", tous avec leur matricule":wm?", dont "+wm+" avec matricule":", sans matricule (facultatif)")+". Vérifiez la liste ci-dessous."};
+  if(im.notes&&im.withNotes){
+    const nb=im.notes.reduce((a,s)=>a+s.students.reduce((b,st)=>b+Object.values(st.vals).filter(v=>v!=null).length,0),0);
+    ui.impNote.t+=" Le fichier contient aussi "+nb+" note"+(nb>1?"s":"")+" ("+im.notes.length+" évaluation"+(im.notes.length>1?"s":"")+") : elles seront reprises dans la classe et pourront être modifiées.";
+  }
 }
 $("#fileCls").addEventListener("change",async e=>{
   const f=e.target.files[0];e.target.value="";if(!f||!ui.form)return;
@@ -936,8 +984,11 @@ $("#fileCls").addEventListener("change",async e=>{
   try{
     const sheets=await readClassFile(f);
     if(!ui.form)return;
+    const notes=sheets.notes||null;
+    if(notes)sheets.splice(0,sheets.length,{name:"Notes",list:notesUnion(notes)});
     const lv=normLevel(ui.form.level),k=sheets.findIndex(sh=>normLevel(sh.name)===lv);
-    ui.imp={src:f.name,sheets,pick:k>=0?k:0,base:lines(ui.form.stu).join("\n")};
+    ui.imp={src:f.name,sheets,pick:k>=0?k:0,base:lines(ui.form.stu).join("\n"),notes,withNotes:!!notes};
+    if(notes)adoptNotes(notes);
     const byLevel=LEVELS.find(l=>normLevel(l)===normLevel(sheets[ui.imp.pick].name));
     if(byLevel&&k<0)ui.form.level=byLevel;
     applyImp();
@@ -959,7 +1010,10 @@ function createClass(){
   const sheets=evals.map(ev=>({name:("Notes - "+level+" "+ev).replace(/\s+/g," ").trim(),subjects:subjects(),
     students:stu.map((s,i)=>({r:i+3,...s,vals:Object.fromEntries(subj.flatMap((_,k)=>[[4+2*k,null],[5+2*k,null]]))}))}));
   const cells=evals.length*subj.length*2*stu.length;
-  const rec={id:uid(),kind:"new",name:f.name.trim(),level,max,n:stu.length,todo:cells,tot:cells,at:Date.now(),sheets};
+  const imp=ui.imp&&ui.imp.withNotes&&ui.imp.notes?ui.imp.notes:null;
+  if(imp)sheets.forEach((sh,k)=>fillNotes(sh,imp[k]));
+  const todo=imp?sheets.reduce((a,sh)=>a+sh.students.reduce((b,st)=>b+Object.keys(st.vals).filter(c=>!has(st,c)).length,0),0):cells;
+  const rec={id:uid(),kind:"new",name:f.name.trim(),level,max,n:stu.length,todo,tot:cells,at:Date.now(),sheets};
   DB.classes.unshift(rec);persist();ui.form=null;
   openClass(rec).then(()=>{if(!stu.length){ui.mode="student";render()}});
 }
@@ -1354,7 +1408,7 @@ function bulSettings(){
 }
 function noteInput(st,sub,i){
   const cur=st.vals[sub.obt];
-  const inp=h("input",{class:"note",type:"text",inputmode:"decimal",enterkeyhint:"next",autocomplete:"off",placeholder:"–","aria-label":"CM (Critère Minimal) de "+st.nom+" "+st.pre+" en "+sub.label,
+  const inp=h("input",{class:"note",type:"text",inputmode:"decimal",enterkeyhint:"next",autocomplete:"off",placeholder:cur==null&&st.abs&&st.abs[sub.obt]?"/":"–","aria-label":"CM (Critère Minimal) de "+st.nom+" "+st.pre+" en "+sub.label,
     value:cur==null?"":fmt(cur),"data-i":i,
     oninput:e=>setObt(st,sub,e.target),
     onkeydown:e=>{if(e.key!=="Enter")return;e.preventDefault();
@@ -1388,7 +1442,7 @@ function renderList(){
   const sub=sh.subjects[ui.subj],q=ui.q.trim().toLowerCase();
   const rows=sh.students.map((st,i)=>({st,i})).filter(({st})=>{
     if(q&&!(st.nom+" "+st.pre+" "+st.mat).toLowerCase().includes(q))return false;
-    if(ui.onlyEmpty&&st.vals[sub.obt]!=null&&(!sub.perf||st.vals[sub.perf]!=null))return false;
+    if(ui.onlyEmpty&&has(st,sub.obt)&&(!sub.perf||has(st,sub.perf)))return false;
     return true;
   });
   if(!rows.length){list.replaceChildren(h("div",{class:"empty"},ui.onlyEmpty&&!q?"Toutes les notes de cette matière sont saisies.":"Aucun élève trouvé."));return}
@@ -1412,7 +1466,7 @@ function changed(){updateStatus();scheduleSave()}
 function updateStatus(){
   const sh=S.sheets[ui.sheet];let f=0,n=0,txt="";
   if(ui.mode==="student"&&sh.students.length){
-    const st=sh.students[ui.stu];n=sh.subjects.length;f=sh.subjects.filter(s=>st.vals[s.obt]!=null).length;
+    const st=sh.students[ui.stu];n=sh.subjects.length;f=sh.subjects.filter(s=>has(st,s.obt)).length;
     txt=f+" sur "+n+" matières saisies pour cet élève";
     const o=$("#stuSel")?.options[ui.stu];if(o)o.textContent=(ui.stu+1)+". "+st.nom+" "+st.pre+(stuDone(sh,st)?" ✓":"");
   }else if(ui.mode==="prog"){
