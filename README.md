@@ -1,2 +1,3 @@
-# Mes-Notes
-Une application qui vous permettra de vite saisir les notes de vos élèves afin de les importer sur éducmaster 
+# EduPilote
+Pilotez votre classe depuis votre téléphone
+Plus simple et plus rapide
